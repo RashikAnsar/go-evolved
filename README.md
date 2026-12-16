@@ -22,12 +22,15 @@ Share images are rendered locally and committed. Cloudflare doesn't have Chrome.
 Absolute URLs come from `SITE_URL`, else `CF_PAGES_URL`, else `http://localhost:8080`.
 
 ## Deploy to Cloudflare Pages
-**Git integration** (Workers & Pages → Create → Pages → Connect to Git):
+The Go server is local-only; production is plain static files from `web/`.
+
+Workers & Pages -> Create -> Pages -> Connect to Git, then:
+- Production branch: `main`
 - Build command: `node scripts/build.js`
 - Build output directory: `web`
-- Environment variable (production): `SITE_URL` = your final URL (e.g. `https://go-evolved.pages.dev` or your custom domain)
+- Variable `SITE_URL` = your final URL, no trailing slash (Pages also sets `CF_PAGES_URL` as a fallback)
 
-**Direct upload:**
+Manual deploy:
 
     SITE_URL=https://your-domain node scripts/build.js
     npx wrangler pages deploy web --project-name go-evolved

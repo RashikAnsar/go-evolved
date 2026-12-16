@@ -7,7 +7,7 @@
 //   node scripts/build.js          pages only (what Cloudflare Pages runs)
 //   node scripts/build.js --og     also render share images (run locally, commit the PNGs)
 //
-// Absolute URL: SITE_URL, else CF_PAGES_URL (set by Cloudflare), else http://localhost:8080
+// Absolute URL: SITE_URL, else CF_PAGES_URL (set by Cloudflare Pages), else http://localhost:8080
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
