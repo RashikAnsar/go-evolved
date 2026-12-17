@@ -374,5 +374,170 @@ mux.HandleFunc("GET /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 }` },
   why: "Goroutines started by the test shut down automatically when it ends."
 },
+{
+  id: "new-expr", title: "new(expr): pointers to values in one expression", category: "Language", since: "1.26",
+  summary: "Initialize a pointer inline instead of declaring a temporary variable.",
+  old: { label: "Before 1.26", code: r`age := 36
+p := Person{Name: "Ada", Age: &age}
+
+// ...or the helper every codebase ends up with:
+func ptr[T any](v T) *T { return &v }
+
+p = Person{Name: "Ada", Age: ptr(36)}` },
+  modern: { code: r`p := Person{Name: "Ada", Age: new(36)}
+
+s := new("hello") // *string` },
+  why: "Optional fields (JSON, protobuf, SQL) become a single expression, and the ptr helper disappears."
+},
+{
+  id: "generic-methods", title: "Generic methods", category: "Language", since: "1.27",
+  summary: "Methods can now declare their own type parameters.",
+  old: { label: "Before 1.27", code: r`type Store struct{ items []any }
+
+// methods could not have type parameters,
+// so this had to be a package-level function
+func StoreAdd[T any](s *Store, v T) {
+	s.items = append(s.items, v)
+}
+
+StoreAdd(&s, 42)` },
+  modern: { code: r`type Store struct{ items []any }
+
+func (s *Store) Add[T any](v T) {
+	s.items = append(s.items, v)
+}
+
+s.Add(42)` },
+  why: "Generic operations live on the type and read naturally at the call site. Interface methods still can't have type parameters."
+},
+{
+  id: "infer-assign", title: "Type inference when assigning generic functions", category: "Language", since: "1.27",
+  summary: "Drop explicit type arguments when the target function type is known.",
+  old: { label: "Before 1.27", code: r`func Identity[T any](x T) T { return x }
+
+var f func(int) int = Identity[int]` },
+  modern: { code: r`func Identity[T any](x T) T { return x }
+
+var f func(int) int = Identity` },
+  why: "The compiler infers T from the destination type, so there is no instantiation noise."
+},
+{
+  id: "errors-astype", title: "errors.AsType", category: "Errors", since: "1.26",
+  summary: "A generic, type-safe errors.As without the pointer-to-pointer dance.",
+  old: { label: "errors.As", code: r`var pe *fs.PathError
+if errors.As(err, &pe) {
+	fmt.Println(pe.Path)
+}` },
+  modern: { code: r`if pe, ok := errors.AsType[*fs.PathError](err); ok {
+	fmt.Println(pe.Path)
+}` },
+  why: "No pre-declared variable, no &target, and a wrong target type is a compile error instead of a runtime panic."
+},
+{
+  id: "slog-multi", title: "slog.NewMultiHandler", category: "Standard Library", since: "1.26",
+  summary: "Send each log record to several handlers (e.g. text to stderr and JSON to a file).",
+  old: { label: "Before 1.26", code: r`// hand-rolled fan-out handler
+type fanout []slog.Handler
+
+func (f fanout) Handle(ctx context.Context, r slog.Record) error {
+	var errs []error
+	for _, h := range f {
+		if h.Enabled(ctx, r.Level) {
+			errs = append(errs, h.Handle(ctx, r.Clone()))
+		}
+	}
+	return errors.Join(errs...)
+}
+// ...plus Enabled, WithAttrs and WithGroup` },
+  modern: { code: r`h := slog.NewMultiHandler(
+	slog.NewTextHandler(os.Stderr, nil),
+	slog.NewJSONHandler(file, nil),
+)
+logger := slog.New(h)` },
+  why: "Four methods of fiddly boilerplate (and its subtle bugs) replaced by one stdlib call."
+},
+{
+  id: "cutlast", title: "strings.CutLast", category: "Standard Library", since: "1.27",
+  summary: "Split around the last separator, the mirror image of strings.Cut.",
+  old: { label: "Before 1.27", code: r`i := strings.LastIndex(path, "/")
+if i < 0 {
+	dir, file = "", path
+} else {
+	dir, file = path[:i], path[i+1:]
+}` },
+  modern: { code: r`dir, file, found := strings.CutLast(path, "/")` },
+  why: "No index arithmetic and no off-by-one slips. bytes.CutLast works the same way."
+},
+{
+  id: "url-clone", title: "url.URL.Clone and url.Values.Clone", category: "Standard Library", since: "1.27",
+  summary: "Deep copies, so edits to the copy never leak into the original.",
+  old: { label: "Before 1.27", code: r`u2 := *u // shallow: User still points at the same Userinfo
+if u.User != nil {
+	cp := *u.User
+	u2.User = &cp
+}
+
+q2 := make(url.Values, len(q))
+for k, v := range q {
+	q2[k] = slices.Clone(v) // maps.Clone would share the slices
+}` },
+  modern: { code: r`u2 := u.Clone()
+q2 := q.Clone()` },
+  why: "A struct copy or maps.Clone looks like a copy but still shares memory. Clone is a real deep copy."
+},
+{
+  id: "rand-n", title: "rand.Rand.N for durations and any integer type", category: "Standard Library", since: "1.27",
+  summary: "The generic N is now available on a seeded generator, not only the global one.",
+  old: { label: "Before 1.27", code: r`r := rand.New(rand.NewPCG(1, 2))
+
+jitter := time.Duration(r.Int64N(int64(time.Second)))` },
+  modern: { code: r`r := rand.New(rand.NewPCG(1, 2))
+
+jitter := r.N(time.Second) // time.Duration` },
+  why: "Reproducible (seeded) randomness without converting to and from int64."
+},
+{
+  id: "json-v2", title: "encoding/json/v2", category: "Standard Library", since: "1.27",
+  summary: "Stricter, more predictable JSON with options instead of global behavior.",
+  old: { label: "encoding/json", code: r`var t T
+// duplicate keys are silently accepted, last one wins
+err := json.Unmarshal([]byte(` + "`" + r`{"a":"1","a":"2"}` + "`" + r`), &t)
+// err == nil` },
+  modern: { code: r`import jsonv2 "encoding/json/v2"
+
+var t T
+err := jsonv2.Unmarshal([]byte(` + "`" + r`{"a":"1","a":"2"}` + "`" + r`), &t)
+// err != nil: duplicate name` },
+  why: "v2 rejects duplicate names and invalid UTF-8 by default, and Marshal/Unmarshal take variadic options. v1 keeps working."
+},
+{
+  id: "synctest-sleep", title: "synctest.Sleep", category: "Testing", since: "1.27",
+  summary: "Advance the fake clock and let goroutines settle in one call.",
+  old: { label: "Before 1.27", code: r`synctest.Test(t, func(t *testing.T) {
+	go worker()
+	time.Sleep(time.Hour)
+	synctest.Wait()
+	// assert...
+})` },
+  modern: { code: r`synctest.Test(t, func(t *testing.T) {
+	go worker()
+	synctest.Sleep(time.Hour)
+	// assert...
+})` },
+  why: "Sleep and Wait were always used as a pair. Time-dependent tests run instantly and deterministically."
+},
+{
+  id: "go-fix", title: "go fix modernizers", category: "Tooling", since: "1.26",
+  summary: "Let the toolchain rewrite old idioms for you.",
+  old: { label: "By hand", code: r`# hunt for old patterns and edit each one
+grep -rn "interface{}" .
+gofmt -r 'interface{} -> any' -w .
+# ...then repeat for every other idiom` },
+  modern: { code: r`go fix ./...
+
+# preview first:
+go fix -diff ./...` },
+  why: "go fix was rewritten around modernizers that update code to newer idioms and library APIs. Run it after bumping the go version in go.mod."
+},
 ];
 if (typeof module !== "undefined") module.exports = SNIPPETS;
